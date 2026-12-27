@@ -12,6 +12,17 @@ raw() {
   curl -fsSL --retry 2 "https://raw.githubusercontent.com/$1" -o "$2"
 }
 checkout UniXNU UniXNU/UniXNU f6d2ecbb5efb16acddbdfba6dba3b93abda0a144
+# Meson's explicit cross compiler bypasses its automatic ccache detection.
+git -C UniXNU apply - <<'PATCH'
+diff --git a/scripts/build-turnip-darwin.py b/scripts/build-turnip-darwin.py
+--- a/scripts/build-turnip-darwin.py
++++ b/scripts/build-turnip-darwin.py
+@@ -72,3 +72,3 @@
+         '[binaries]\nc = %r\ncpp = %r\nobjc = %r\nar = %r\nstrip = %r\npkg-config = \'/usr/bin/false\'\n'
+-        % (find('clang'), find('clang++'), find('clang'), find('ar'), find('strip')) +
++        % (['ccache', find('clang')], ['ccache', find('clang++')], ['ccache', find('clang')], find('ar'), find('strip')) +
+         "[host_machine]\nsystem = 'darwin'\ncpu_family = 'aarch64'\ncpu = 'arm64'\nendian = 'little'\n"
+PATCH
 checkout socrates huoxk/UniXNU-socrates 41ffe3a85912cf803ecfa880144c2bab7cf5f681
 git -C socrates apply --whitespace=nowarn ../socrates.patch
 profile=ios-27.0.1-24A446
