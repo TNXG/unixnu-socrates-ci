@@ -32,4 +32,17 @@ echo "750508bb4d75472d35ce5852ec8470d66afa6bf4a4274c136b3759034260ef59  socrates
 for repo in UniXNU socrates; do
   git -C "$repo" submodule update --init --recursive --depth=1 --jobs=6
 done
+# The userspace supplicant runs before the kernel's usual source-fetch step.
+# Use the stable maintainer's mirror; the upstream lock still enforces both Git IDs.
+GIT_CONFIG_COUNT=1 \
+GIT_CONFIG_KEY_0=url.https://github.com/gregkh/linux.git.insteadOf \
+GIT_CONFIG_VALUE_0=https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git \
+  bash socrates/drivers/Ath12kWifi/tools/fetch-sources.sh
+bash socrates/drivers/Ath12kWifi/tools/fetch-sources.sh --check
+iris=socrates/drivers/QcomIris
+rev=$(jq -r .linux.commit "$iris/tools/source-lock.json")
+while read -r file; do
+  raw "gregkh/linux/$rev/$file" "$iris/deps/linux/$file"
+done < <(jq -r '.linux.files | keys[]' "$iris/tools/source-lock.json")
+python3 "$iris/tools/fetch-sources.py" --offline
 python3 UniXNU/unixnu defconfig socrates_ios27_defconfig -D socrates
