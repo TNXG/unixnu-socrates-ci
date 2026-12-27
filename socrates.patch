@@ -21,6 +21,51 @@ index 90ecf32..8878db0 100644
  skip_setup = true
  trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
  wallpapers = []  # The shared overlay tool only handles iPad wallpaper collections.
+diff --git a/package/SocratesMpssOwner.inc b/package/SocratesMpssOwner.inc
+index a82fcd3..31789ee 100644
+--- a/package/SocratesMpssOwner.inc
++++ b/package/SocratesMpssOwner.inc
+@@ -657,8 +657,8 @@ int mpssConfigureLink(void *, SocratesMpssLink *link) {
+     }
+     if (!rc && gMpssQuery) {
+         int status = socrates_mpss_status_attach(&gMpssStatus, &link->qrtr, &link->session);
+-        if (!status && &socrates_radio_sample) gMpssStatus.radio_sample = socrates_radio_sample;
+ #ifndef SOCRATES_MPSS_CONTROL_ONLY
++        if (!status && &socrates_radio_sample) gMpssStatus.radio_sample = socrates_radio_sample;
+         if (!status && gMpssCold) {
+             gMpssStatus.trial.radio_only = 2;
+             status = socrates_ipa_qmi_attach(&gMpssIpaQmi, &link->qrtr, &link->session);
+@@ -763,11 +763,11 @@ int mpssPrepare(void *) {
+ 
+ SocratesMpssIpaClock gMpssClock;
+ bool gMpssLoadStateRequested, gMpssClockConfirmed;
+-bool gMpssIpaRetentionRequested, gMpssIpaPasAttempted, gMpssIpaMemoryVote;
++bool gMpssIpaRetentionRequested, gMpssIpaPasAttempted;
++#ifndef SOCRATES_MPSS_CONTROL_ONLY
+ SocratesIpaNocPlan gMpssIpaNoc;
+-bool gMpssIpaNocRequested;
++bool gMpssIpaNocRequested, gMpssIpaMemoryVote;
+ Image gMpssIpaFirmware;
+-#ifndef SOCRATES_MPSS_CONTROL_ONLY
+ bool gMpssIpaEnable;
+ #endif
+ 
+@@ -789,6 +789,7 @@ int mpssIpaRetention(bool on) {
+                     on, gMpssIpaRetentionRequested);
+ }
+ 
++#ifndef SOCRATES_MPSS_CONTROL_ONLY
+ void mpssReleaseIpaMemoryVote() {
+     if (!gMpssIpaMemoryVote) return;
+     const int rc = socrates_ipa_shared_noc_vote(false);
+@@ -796,7 +797,6 @@ void mpssReleaseIpaMemoryVote() {
+     gMpssIpaMemoryVote = false;
+ }
+ 
+-#ifndef SOCRATES_MPSS_CONTROL_ONLY
+ int mpssIpaNocEnable() {
+     auto *db = static_cast<uint8_t *>(IOMallocData(kCmdDbSize));
+     if (!db) return -ENOMEM;
 diff --git a/package/SourceStorage.cpp b/package/SourceStorage.cpp
 index f156781..de363f1 100644
 --- a/package/SourceStorage.cpp
@@ -190,3 +235,17 @@ index c9d7572..c3a977e 100644
 + 	native_cryptex_os_view(p, scratch);
 + 	native_gestalt_cache_drop(p, scratch);
 + 	native_ls_store_drop(p, scratch);
+diff --git a/scripts/build-gop-legacy-display-27.py b/scripts/build-gop-legacy-display-27.py
+index 7aeb773..d8eaa26 100644
+--- a/scripts/build-gop-legacy-display-27.py
++++ b/scripts/build-gop-legacy-display-27.py
+@@ -595,7 +595,8 @@ dpu9_extra = ('-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(ROOT / 'kits
+ for stem, extra in [('CpuFreqProbe', ()), ('ThermalProbe', ()), ('BoardClock', ()), ('GpuMemoryPool', ()), ('WifiProbe', ('-I', str(WIFI / 'include'))),
+                     ('WifiAwdl', ('-I', str(WIFI / 'include'))),
+                     ('BluetoothProbe', ('-I', str(BLUETOOTH / 'include'), '-I', str(ROOT / 'kits/Sm8550Platform'))),
+-                    ('AdspProbe', ('-I', str(ROOT / 'kits/ArmSmmu4K'), '-I', str(ROOT / 'kits/Sm8550Platform'))), ('AudioProbe', audio_extra),
++                    # The public archive does not link the SDX70 CommCenter bridge.
++                    ('AdspProbe', ('-DSOCRATES_MPSS_CONTROL_ONLY',)), ('AudioProbe', audio_extra),
+                     ('BacklightProbe', ()), ('DisplayTimingProbe', ()), ('ShengDisplayStandby', ()), ('ShengPanelPower', ()),
+                     ('ShengDpu9Backend', dpu9_extra), ('ShengDp', ('-Oz',)),
+                     ('BatteryProbe', ()), ('KeyboardProbe', ()),
