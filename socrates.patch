@@ -136,3 +136,57 @@ index 016fafa..62239ce 100644
 +-    struct.pack_into('<QQ',entries,32,8,506);entries[56:74]='userdata\0'.encode('utf-16-le')
 ++    struct.pack_into('<QQ',entries,32,8,506);entries[56:70]='unixnu\0'.encode('utf-16-le')
 +     gpt=bytearray(4096);gpt[:8]=b'EFI PART';struct.pack_into('<IIIIQQQQ',gpt,8,0x10000,92,0,0,1,511,6,506)
+diff --git a/patches/xnu-12377/socrates-backlight-overlay-mount.patch b/patches/xnu-12377/socrates-backlight-overlay-mount.patch
+index c9d7572..c3a977e 100644
+--- a/patches/xnu-12377/socrates-backlight-overlay-mount.patch
++++ b/patches/xnu-12377/socrates-backlight-overlay-mount.patch
+@@ -7,27 +7,27 @@ when boot-arg backlight=1 is set on iOS 27.0.1 (16 KiB).
+ 
+ --- a/bsd/kern/kern_exec.c
+ +++ b/bsd/kern/kern_exec.c
+-@@ -8995,6 +8995,23 @@
+- 				printf("[ios-auth-compat] bin mount stage=%d status=%d\n", auth_bin_stage, auth_bin_status);
+- 			}
++@@ -8764,6 +8764,23 @@
+  		}
+-+		uint32_t enable_light = 0;
+-+		PE_parse_boot_argn("backlight", &enable_light, sizeof(enable_light));
+-+		if (enable_light == 1) {
+-+			static const char light_lib_src[] = "/private/var/ngpu/light/lib", light_lib_pt[] = "/usr/lib";
+-+			static const char light_bin_src[] = "/private/var/ngpu/light/libexec", light_bin_pt[] = "/usr/libexec";
+-+			static volatile int light_lib_stage, light_lib_status, light_bin_stage, light_bin_status;
+-+			native_gpu_addon_mount(p, scratch, 0x600, light_lib_src, sizeof(light_lib_src),
+-+			    light_lib_pt, sizeof(light_lib_pt), "/usr/lib/dyld",
+-+			    "/usr/lib/UniXNUBacklight.dylib", &light_lib_stage, &light_lib_status);
+-+			if (light_lib_stage == 5 && light_lib_status == 0) {
+-+				native_gpu_addon_mount(p, scratch, 0x600, light_bin_src, sizeof(light_bin_src),
+-+				    light_bin_pt, sizeof(light_bin_pt), "/usr/libexec/launchd_cache_loader",
+-+				    "/usr/libexec/unixnu-light.ready", &light_bin_stage, &light_bin_status);
+-+			}
+-+			printf("[socrates-light] lib=%d/%d bin=%d/%d\n",
+-+			    light_lib_stage, light_lib_status, light_bin_stage, light_bin_status);
+-+		}
++ 		printf("[bluetooth-runtime] library=%d/%d executables=%d/%d\n", bt_lib_stage, bt_lib_status, bt_bin_stage, bt_bin_status);
+  	}
+- #endif
+- 	return 0;
+++	uint32_t enable_light = 0;
+++	PE_parse_boot_argn("backlight", &enable_light, sizeof(enable_light));
+++	if (enable_light == 1) {
+++		static const char light_lib_src[] = "/private/var/ngpu/light/lib", light_lib_pt[] = "/usr/lib";
+++		static const char light_bin_src[] = "/private/var/ngpu/light/libexec", light_bin_pt[] = "/usr/libexec";
+++		static volatile int light_lib_stage, light_lib_status, light_bin_stage, light_bin_status;
+++		native_gpu_addon_mount(p, scratch, 0x600, light_lib_src, sizeof(light_lib_src),
+++		    light_lib_pt, sizeof(light_lib_pt), "/usr/lib/dyld",
+++		    "/usr/lib/UniXNUBacklight.dylib", &light_lib_stage, &light_lib_status);
+++		if (light_lib_stage == 5 && light_lib_status == 0) {
+++			native_gpu_addon_mount(p, scratch, 0x600, light_bin_src, sizeof(light_bin_src),
+++			    light_bin_pt, sizeof(light_bin_pt), "/usr/libexec/launchd_cache_loader",
+++			    "/usr/libexec/unixnu-light.ready", &light_bin_stage, &light_bin_status);
+++		}
+++		printf("[socrates-light] lib=%d/%d bin=%d/%d\n",
+++		    light_lib_stage, light_lib_status, light_bin_stage, light_bin_status);
+++	}
++ 	native_cryptex_os_view(p, scratch);
++ 	native_gestalt_cache_drop(p, scratch);
++ 	native_ls_store_drop(p, scratch);
