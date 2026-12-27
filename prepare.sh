@@ -43,6 +43,11 @@ echo "750508bb4d75472d35ce5852ec8470d66afa6bf4a4274c136b3759034260ef59  socrates
 for repo in UniXNU socrates; do
   git -C "$repo" submodule update --init --recursive --depth=1 --jobs=6
 done
+# The bundled 24A446 identities describe iPad17,3, not the iPhone17,2 kernelcache.
+# XnuPrelink selects reviewed mappings by kernelcache digest and entry.
+pins=UniXNU/kits/XnuPrelink/fixtures/fileset-24A446-d94ap-symbols.json
+raw "MoyuZJ912/UniXNU-aston/b8832d72e731349c948e82f68c8fbdfc9501ae1d/scripts/${pins##*/}" "$pins"
+echo "377e220a2ab1d7d03265b6049a48dcf0273d6154cf70672e0ea9f7eaa87a07b0  $pins" | shasum -a 256 -c -
 # The userspace supplicant runs before the kernel's usual source-fetch step.
 # Use the stable maintainer's mirror; the upstream lock still enforces both Git IDs.
 GIT_CONFIG_COUNT=1 \

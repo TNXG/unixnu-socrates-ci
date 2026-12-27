@@ -106,6 +106,12 @@ jobs:
         env:
           CCACHE: bash ${{ github.workspace }}/xnu-ccache.sh
         run: python3 UniXNU/unixnu build kernel runtime -D socrates --init-data
+      - name: Reject unresolved early corecrypto imports
+        run: |
+          jq -e --arg id com.apple.kec.corecrypto '
+            (.closure | index($id) != null) and
+            ([.stubbed, .missing] | all(type == "object" and (.[$id] == null or .[$id] == {})))
+          ' UniXNU/out/socrates/ios-27.0.1-24A446/socrates_ios27/kernel/kernel.json
       # Retain successful compilations even when a later link or prelink fails.
       - name: Measure reuse and encrypt compiler objects
         id: pack
