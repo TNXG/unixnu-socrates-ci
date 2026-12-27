@@ -1,5 +1,12 @@
 name: Socrates D94AP kernel and runtime
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/kernel.yml
+      - prepare.sh
+      - socrates.patch
 permissions:
   contents: read
 concurrency: socrates-kernel
