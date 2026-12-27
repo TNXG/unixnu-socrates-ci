@@ -1,0 +1,48 @@
+name: Socrates D94AP kernel and runtime
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: socrates-kernel
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      UNIXNU_IPSW_JOBS: '8'
+      UNIXNU_ALLOW_MISSING_FIRMWARE: '1' # No Sheng keyboard cover on the phone.
+      UNIXNU_ROOT: ${{ github.workspace }}/UniXNU
+      UNIXNU_DEVICE: ${{ github.workspace }}/socrates
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - name: Prepare public sources
+        run: |
+          if test -d /Applications/Xcode_26.6.app; then
+            echo 'DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer' >> "$GITHUB_ENV"
+          fi
+          bash prepare.sh
+      - name: Install build tools
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          brew install llvm lld mtools dtc cmake ninja pkgconf bison zstd openssl@3 blacktop/tap/ipsw
+          if ! command -v unifdef; then brew install unifdef; fi
+          df -h .
+      # Only a disposable installation created inside this job. Never use a real phone's seed.
+      - name: Build runtime and prelink XNU with isolated UFS
+        run: python3 UniXNU/unixnu build kernel runtime -D socrates --init-data
+      - name: Inspect build outputs on the runner
+        if: always()
+        run: |
+          if test -d UniXNU/out; then
+            find UniXNU/out -type f \( -name kernel.macho -o -name inputs.json -o -name root-policies.bin \) -exec shasum -a 256 {} \;
+            if test '${{ job.status }}' = failure; then
+              find UniXNU/out -type f -path '*/logs/*.log' -exec grep -EH 'fatal error:|error:|Error:|Traceback' {} + | tail -40 || true
+            fi
+          fi

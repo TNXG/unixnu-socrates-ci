@@ -1,0 +1,138 @@
+diff --git a/board.toml b/board.toml
+index 90ecf32..8878db0 100644
+--- a/board.toml
++++ b/board.toml
+@@ -13,6 +13,8 @@ os_profile = "ios-27.0.1-24A446"
+ page_size = 16384
+ 
+ [userdata]
++# Relative root image budget, not absolute disk LBAs. Keep Android userdata separate.
++partition = "unixnu"
+ first_lba = 0
+ last_lba = 8388607
+ lba_bytes = 4096
+@@ -121,7 +123,8 @@ tool = "scripts/build-boot-runtime.py"
+ target = "ios27"
+ build = "24A446"
+ gpu_backend = "native"
+-data_gib = 215
++# 64 GiB unixnu: 32 GiB root budget, 24 GiB Data, room for log and metadata.
++data_gib = 24
+ skip_setup = true
+ trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
+ wallpapers = []  # The shared overlay tool only handles iPad wallpaper collections.
+diff --git a/package/SourceStorage.cpp b/package/SourceStorage.cpp
+index f156781..de363f1 100644
+--- a/package/SourceStorage.cpp
++++ b/package/SourceStorage.cpp
+@@ -77,7 +77,7 @@ static void boot_log_check(void *, wait_result_t)
+ 
+ // ---- UFS benchmark (ufs-bench=1) ---------------------------------------------------------------------------------------
+ // The same tests as the Linux reader's ufsbench (fixed-seed xorshift per test and worker, so both read the same LBAs): random reads of
+-// 4 KiB to 1 MiB at queue depth 1, 8 and 32, then sequential reads, inside the flashed root image of userdata (from 1 MiB, 14304 MiB),
++// 4 KiB to 1 MiB at queue depth 1, 8 and 32, then sequential reads, inside the unixnu partition (from 1 MiB, 14304 MiB),
+ // through the driver's partition read path (native_ufs_part_read: 128 KiB commands from the slot pool). Queue depth N = N kernel threads
+ // with one read each. It runs before the boot goes on, prints one line per test into the message buffer, reads the UniPro link
+ // attributes, waits for two log rounds to put it on UFS and then restarts into fastboot. Nothing is written.
+@@ -170,7 +170,8 @@ void ufsBench(void)
+   if (!&native_ufs_part_find || !&native_ufs_part_read) { printf("ufsbench: driver exports missing\n"); return; }
+   for (unsigned waited = 0; waited < 300 && !boot_log_rounds; ++waited) IOSleep(100);   // the log writer is running
+   uint32_t lun = 0; uint64_t part = 0, partBlocks = 0;
+-  if (!native_ufs_part_find("userdata", &lun, &part, &partBlocks)) { printf("ufsbench: no userdata\n"); return; }
++  if (!native_ufs_part_find("unixnu", &lun, &part, &partBlocks)) { printf("ufsbench: no unixnu\n"); return; }
++  if (partBlocks < (14305ULL << 20) / 4096) { printf("ufsbench: unixnu too small\n"); return; }
+   uint8_t *probe = static_cast<uint8_t *>(IOMallocAligned(4096, 4096));
+   if (!probe) return;
+   if (&native_ufs_dme_get) {
+@@ -185,7 +186,7 @@ void ufsBench(void)
+     }
+   }
+   const uint64_t first = part + (1ULL << 20) / 4096, blocks = (14304ULL << 20) / 4096;
+-  printf("ufsbench userdata lun=%u first=%llu blocks=%llu region=%llu+%llu\n", lun, (unsigned long long)part,
++  printf("ufsbench unixnu lun=%u first=%llu blocks=%llu region=%llu+%llu\n", lun, (unsigned long long)part,
+          (unsigned long long)partBlocks, (unsigned long long)first, (unsigned long long)blocks);
+   BenchWorker *workers = static_cast<BenchWorker *>(IOMallocZero(sizeof(BenchWorker) * 32));
+   if (!workers) { printf("ufsbench: no memory\n"); return; }
+diff --git a/patches/ShengUfs/socrates.patch b/patches/ShengUfs/socrates.patch
+index 016fafa..62239ce 100644
+--- a/patches/ShengUfs/socrates.patch
++++ b/patches/ShengUfs/socrates.patch
+@@ -274,3 +274,78 @@ index 22a67ac..36c259b 100644
+    // First reader pauses inside verification until a second request has tried
+    // to acquire the SAME window lock. Both must retain their own read snapshot.
+    s.attempts=0; s.concurrent=true;
++diff --git a/RootLayout.h b/RootLayout.h
++--- a/RootLayout.h
+++++ b/RootLayout.h
++@@ -58,3 +58,3 @@
++ 
++-// Find the partition named "userdata" in LUN 0's primary GPT (4096-byte sectors), then read the
+++// Find only "unixnu" in LUN 0's primary GPT. Never fall back to Android userdata. Read the
++ // manifest at its first block. Read-only. Returns false only if the GPT itself is unusable.
++@@ -107,3 +107,3 @@
++   }
++-  static const char wanted[] = "userdata";
+++  static const char wanted[] = "unixnu";
++   bool found = false;
++@@ -133,3 +133,3 @@
++       if (found) {
++-        *why = "duplicate userdata partition";
+++        *why = "duplicate unixnu partition";
++         return false;
++@@ -142,3 +142,3 @@
++   if (!found || layout->userdataLast < layout->userdataFirst) {
++-    *why = "no userdata partition";
+++    *why = "no unixnu partition";
++     return false;
++@@ -150,3 +150,3 @@
++   if (hostRead4k (0, layout->userdataFirst, 1, gScratch) != kIOReturnSuccess) {
++-    *why = "userdata first block read";
+++    *why = "unixnu first block read";
++     return false;
++diff --git a/tests/RootLayout.cpp b/tests/RootLayout.cpp
++--- a/tests/RootLayout.cpp
+++++ b/tests/RootLayout.cpp
++@@ -41,3 +41,3 @@
++   entries[0]=1; entries[16]=2;put64(entries+32,8);put64(entries+40,506);
++-  for(unsigned i=0;i<8;++i)entries[56+2*i]="userdata"[i];
+++  for(unsigned i=0;i<6;++i)entries[56+2*i]="unixnu"[i];
++   memcpy(manifest,"SHNGROOT",8);put32(manifest+8,1);put32(manifest+12,2);put64(manifest+16,65536);
++@@ -57,2 +57,30 @@
++   expect([]{},true,0);
+++  // A valid manifest in Android userdata must not even be probed.
+++  expect([]{for(unsigned i=0;i<8;++i)entries[56+2*i]="userdata"[i];},false,0);
+++  assert(reads==2);
+++  expect([]{entries[56+12]='x';},false,0);
+++  assert(reads==2);
+++  // Android first, then unixnu. The read callback only accepts the unixnu LBA.
+++  expect([]{
+++    memcpy(entries+128,entries,128);
+++    for(unsigned i=0;i<8;++i)entries[56+2*i]="userdata"[i];
+++    put64(entries+40,100);
+++    entries[128+16]=3;
+++    put64(entries+128+32,101);
+++    userdata=101;
+++  },true,0);
+++  // Slot 33 is in the second GPT block, beyond the original 32 entries.
+++  {
+++    fixture();
+++    memcpy(entries+32*128,entries,128);
+++    memset(entries,0,128);
+++    put32(header+80,128);
+++    put32(header+88,rootCrc32(entries,sizeof(entries)));
+++    put32(header+16,rootCrc32(header,92,true));
+++    RootLayout layout;const char *why=nullptr;
+++    assert(findRootLayout(&layout,&why) && layout.manifestStatus==0);
+++    assert(layout.userdataFirst==8 && layout.userdataLast==506);
+++    entries[32*128+16]^=1;
+++    assert(!findRootLayout(&layout,&why));
+++  }
++   expect([]{header[16]^=1;},false,0,false);
++diff --git a/tests/root_path_fixture.py b/tests/root_path_fixture.py
++--- a/tests/root_path_fixture.py
+++++ b/tests/root_path_fixture.py
++@@ -60,3 +60,3 @@
++     entries[16:32]=uuid.UUID('d6ad4e45-9ddb-4cce-9827-4c3fd6b9da5a').bytes_le
++-    struct.pack_into('<QQ',entries,32,8,506);entries[56:74]='userdata\0'.encode('utf-16-le')
+++    struct.pack_into('<QQ',entries,32,8,506);entries[56:70]='unixnu\0'.encode('utf-16-le')
++     gpt=bytearray(4096);gpt[:8]=b'EFI PART';struct.pack_into('<IIIIQQQQ',gpt,8,0x10000,92,0,0,1,511,6,506)

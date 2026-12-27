@@ -1,0 +1,35 @@
+#!/bin/bash
+set -euo pipefail
+
+checkout() {
+  git init -q "$1"
+  git -C "$1" fetch -q --depth=1 "https://github.com/$2.git" "$3"
+  git -C "$1" checkout -q --detach FETCH_HEAD
+  test "$(git -C "$1" rev-parse HEAD)" = "$3"
+}
+raw() {
+  mkdir -p "$(dirname "$2")"
+  curl -fsSL --retry 2 "https://raw.githubusercontent.com/$1" -o "$2"
+}
+checkout UniXNU UniXNU/UniXNU f6d2ecbb5efb16acddbdfba6dba3b93abda0a144
+checkout socrates huoxk/UniXNU-socrates 41ffe3a85912cf803ecfa880144c2bab7cf5f681
+git -C socrates apply --whitespace=nowarn ../socrates.patch
+profile=ios-27.0.1-24A446
+for file in profile.toml abi/original-classes.json configs/ios.config patches/xnu/series; do
+  path="profiles/os/$profile/$file"
+  raw "Emilelu/UniXNU-mondrian/dbef68d61974ff5e39310f653d148679b9d67fda/$path" "UniXNU/$path"
+done
+for volume in OS SystemOS; do
+  for file in manifest.header.bin trusted-key.bin verification.json; do
+    path="scripts/policies/$profile/$volume/$file"
+    raw "MoyuZJ912/UniXNU-aston/b8832d72e731349c948e82f68c8fbdfc9501ae1d/$path" "socrates/$path"
+  done
+done
+# Shared ShengInputTransport compile check; Socrates links Goodix instead of Novatek.
+file=novatek/novatek_nt36532_n81a_fw_csot.bin
+raw "ianchb/sheng-firmware/2c1e2729a085c7f0470c855d236e49455c4601f0/$file" "socrates/.cache/firmware/$file"
+echo "750508bb4d75472d35ce5852ec8470d66afa6bf4a4274c136b3759034260ef59  socrates/.cache/firmware/$file" | shasum -a 256 -c -
+for repo in UniXNU socrates; do
+  git -C "$repo" submodule update --init --recursive --depth=1 --jobs=6
+done
+python3 UniXNU/unixnu defconfig socrates_ios27_defconfig -D socrates
