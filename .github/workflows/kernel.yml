@@ -38,7 +38,9 @@ jobs:
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          brew install llvm lld mtools dtc cmake ninja pkgconf bison zstd openssl@3 blacktop/tap/ipsw
+          brew install llvm lld mtools dtc cmake ninja pkgconf bison glslang zstd openssl@3 blacktop/tap/ipsw
+          glslangValidator --version
+          rustup component add rust-src
           if ! command -v unifdef; then brew install unifdef; fi
           df -h .
       # Only a disposable installation created inside this job. Never use a real phone's seed.
