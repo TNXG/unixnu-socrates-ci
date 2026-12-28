@@ -124,6 +124,21 @@ diff --git a/package/brightness/restore-im.h b/package/brightness/restore-im.h
      char head[48];
      int n=snprintf(head,sizeof head,"#slot %u t=",slot);
      if(n<=0 || (size_t)n>=bytes || memcmp(head,s,(size_t)n)) return 0;
+diff --git a/scripts/extract-sensors.py b/scripts/extract-sensors.py
+--- a/scripts/extract-sensors.py
++++ b/scripts/extract-sensors.py
+@@ -180,9 +180,8 @@
+     header = """// Generated for this handset. Contains private calibration data.
+ #pragma once
+-#if defined(__APPLE__) && defined(XNU_TARGET_OS_OSX)
++// Keep the registry bytes outside the fixed-size __PRELINK_TEXT window.
++#if defined(__APPLE__)
+ #define SHENG_SNS_DC __attribute__((section("__DATA,__firmware")))
+-#elif defined(__APPLE__)
+-#define SHENG_SNS_DC __attribute__((section("__TEXT,__const")))
+ #else
+ #define SHENG_SNS_DC
+ #endif
 diff --git a/patches/ShengUfs/socrates.patch b/patches/ShengUfs/socrates.patch
 index 016fafa..62239ce 100644
 --- a/patches/ShengUfs/socrates.patch
