@@ -1,0 +1,208 @@
+diff --git a/NativeAdrenoGmuContext.cpp b/NativeAdrenoGmuContext.cpp
+--- a/NativeAdrenoGmuContext.cpp
++++ b/NativeAdrenoGmuContext.cpp
+@@ -15,6 +15,20 @@
+     io->read32(io->cookie,size_t(program->context_offset),&r->sctlr);
+     io->read64(io->cookie,size_t(program->context_offset)+0x20,&r->ttbr0);
+ }
++IOReturn NativeAdrenoGmuContext::reserveBootMemory(unsigned bits)
++{
++    if(used_ || reserved_bits_)return kIOReturnBusy;
++    const IOReturn status=gmu_.allocate(NativeAdrenoGmuDefaultSizes(),bits);
++    if(!status)reserved_bits_=bits;
++    return status;
++}
++IOReturn NativeAdrenoGmuContext::cancelBootMemory()
++{
++    if(!reserved_bits_)return kIOReturnNotReady;
++    const IOReturn status=gmu_.release();
++    if(!status)reserved_bits_=0;
++    return status;
++}
+ IOReturn NativeAdrenoGmuContext::bringUp(const ArmSmmu4KIo *io,unsigned bank,unsigned asid,
+     unsigned slot,uint16_t sid,void (*progress)(uint32_t),NativeAdrenoGmuContextReport *report)
+ {
+@@ -36,7 +50,13 @@
+         if(report->output_bits>40)report->output_bits=40;
+         if(!report->output_bits)status=kIOReturnUnsupported;
+     }
+-    if(!status)status=gmu_.allocate(NativeAdrenoGmuDefaultSizes(),report->output_bits);
++    /* A smaller OAS invalidates the early mask. Never install an out-of-range
++     * address or retry over an allocation that could not be released. */
++    if(reserved_bits_ && (status || report->output_bits<reserved_bits_)) {
++        const IOReturn released=cancelBootMemory();
++        if(released)status=released;
++    }
++    if(!status && !reserved_bits_)status=gmu_.allocate(NativeAdrenoGmuDefaultSizes(),report->output_bits);
+     if(!status) {
+         step(Prepare);
+         /* The GMU's own space is 0..2 GiB (a6xx_gmu_memory_probe: msm_gem_vm_create(drm, mmu, "gmu", 0x0, 0x80000000, true)), a 32-bit input. */
+@@ -44,6 +64,7 @@
+             bank,asid,1000,report->output_bits,32);
+     }
+     if(!status) {
++        reserved_bits_=0;   /* From here the bank may reference the allocation. */
+         step(Program);
+         status=smmu_.program(io);
+         const ArmSmmu4KProgramResult *p=smmu_.programResult();
+@@ -84,12 +105,28 @@
+         step(Ready);
+         ready_=true;
+     }
++    if(report->step==Prepare && reserved_bits_)(void)cancelBootMemory();
+     report->status=status;
+     if(report->step>=Program)readBack(io,smmu_.programResult(),bank,slot,report);
+     return status;
+ }
+ /* Lives for the rest of the boot: the context bank points at its tables. */
+ static NativeAdrenoGmuContext *board_context;
++extern "C" IOReturn NativeAdrenoGmuReserve(unsigned bits)
++{
++    if(!board_context)board_context=new NativeAdrenoGmuContext;
++    if(!board_context)return kIOReturnNoMemory;
++    return board_context->reserveBootMemory(bits);
++}
++extern "C" void NativeAdrenoGmuCancelReserve()
++{
++    /* Power or MMIO prerequisites failed. Never delete a started context,
++     * nor a quarantine owner if the kernel refused to release its pages. */
++    if(board_context && !board_context->started() && !board_context->cancelBootMemory()) {
++        delete board_context;
++        board_context=nullptr;
++    }
++}
+ extern "C" IOReturn NativeAdrenoGmuContextBringup(volatile uint8_t *smmu,size_t bytes,
+     unsigned bank,unsigned asid,unsigned slot,unsigned sid,void (*progress)(uint32_t),
+     NativeAdrenoGmuContextReport *report)
+@@ -97,10 +134,10 @@
+     static ArmSmmu4KMmio mmio;
+     static ArmSmmu4KIo io;
+     NativeAdrenoGmuContext *&context=board_context;
+-    if(!report || context || !smmu || !bytes || sid>0xffff)return kIOReturnBadArgument;
++    if(!report || (context && context->started()) || !smmu || !bytes || sid>0xffff)return kIOReturnBadArgument;
+     mmio={reinterpret_cast<volatile unsigned char *>(smmu),bytes};
+     if(ArmSmmu4KBindMmio(&mmio,&io)!=ArmSmmu4KSuccess)return kIOReturnBadArgument;
+-    context=new NativeAdrenoGmuContext;
++    if(!context)context=new NativeAdrenoGmuContext;
+     if(!context)return kIOReturnNoMemory;
+     return context->bringUp(&io,bank,asid,slot,uint16_t(sid),progress,report);
+ }
+diff --git a/NativeAdrenoGmuContext.h b/NativeAdrenoGmuContext.h
+--- a/NativeAdrenoGmuContext.h
++++ b/NativeAdrenoGmuContext.h
+@@ -16,7 +16,7 @@
+     IOReturn status;                /* of that step */
+     uint32_t program_phase,program_writes,program_readback_valid,program_enabled;
+     uint32_t route_phase,route_writes,routes_verified;
+-    uint32_t id1,id2;               /* id2 is read before any allocation */
++    uint32_t id1,id2;               /* ID2 is authoritative even with an early reservation */
+     uint32_t output_bits;           /* from ID2.OAS, capped at 40 */
+     uint32_t program_status,route_status;   /* ArmSmmu4KStatus of program/attach */
+     uint32_t sctlr,cbar,smr,s2cr;   /* register readback after the last step reached */
+@@ -31,13 +31,18 @@
+     NativeAdrenoGmuAllocator gmu_;
+     NativeAdrenoSmmuContext smmu_;
+     NativeAdrenoVm vm_;
++    unsigned reserved_bits_=0;
+     bool ready_=false,used_=false;
+ public:
+-    /* Allocate also reads ID2 first and refuses an output size the kit cannot encode. */
++    /* Allocate validates ID2 before consuming any reserved pages. */
+     enum Step : uint32_t {Allocate=1,Prepare,Program,Attach,VmAttach,Map,Ready};
+     NativeAdrenoGmuContext()=default;
+     NativeAdrenoGmuContext(const NativeAdrenoGmuContext &)=delete;
+     NativeAdrenoGmuContext &operator=(const NativeAdrenoGmuContext &)=delete;
++    /* Only the probe thread calls these. No MMIO, page tables or GPU mappings. */
++    IOReturn reserveBootMemory(unsigned bits);
++    IOReturn cancelBootMemory();
++    bool started() const {return used_;}
+     /* One attempt per object. progress (may be null) is called before each step. */
+     IOReturn bringUp(const ArmSmmu4KIo *io,unsigned bank,unsigned asid,unsigned slot,
+         uint16_t sid,void (*progress)(uint32_t step),NativeAdrenoGmuContextReport *report);
+@@ -45,6 +50,8 @@
+     NativeAdrenoGmuAllocator &allocator() {return gmu_;}
+     NativeAdrenoVm &vm() {return vm_;}
+ };
++extern "C" IOReturn NativeAdrenoGmuReserve(unsigned bits);
++extern "C" void NativeAdrenoGmuCancelReserve();
+ /* Board entry: binds the kit's direct MMIO adapter to an owned live mapping of the
+  * whole SMMU window and runs bringUp on a context that lives forever. */
+ extern "C" IOReturn NativeAdrenoGmuContextBringup(volatile uint8_t *smmu,size_t bytes,
+diff --git a/tests/test_gmuctx.cpp b/tests/test_gmuctx.cpp
+--- a/tests/test_gmuctx.cpp
++++ b/tests/test_gmuctx.cpp
+@@ -40,6 +40,61 @@
+ {
+     const ArmSmmu4KIo io{&peer,SMMU_BYTES,read32,read64,write32,write64,barrier};
+     const size_t cb=0x20000+1*0x1000;   /* NUMPAGE 32 x 4 KiB global space, bank 1 */
++    /* Reproduce Socrates: 16 KiB XNU pages and no large continuous run left at probe time. */
++    fixture.cpu_page_bytes=16384;
++    {
++        reset();mmio[0x28/4]=0x5511;
++        NativeAdrenoGmuContext cold;
++        NativeAdrenoGmuContextReport report;
++        fixture.contiguous_limit=128*1024;
++        CHECK(cold.bringUp(&io,1,1,2,5,nullptr,&report)==kIOReturnNoMemory);
++        CHECK(report.step==NativeAdrenoGmuContext::Allocate && !report.program_writes && fixture.live.empty());
++        fixture.contiguous_limit=0;
++    }
++    /* If the board cannot power up or map its MMIO, no reserved pages are left behind. */
++    {
++        CHECK(NativeAdrenoGmuReserve(36)==kIOReturnSuccess);
++        CHECK(NativeAdrenoGmuReserve(36)==kIOReturnBusy);
++        NativeAdrenoGmuPayload payloads[5];
++        CHECK(NativeAdrenoGmuContextPayloads(payloads)==kIOReturnNotReady);
++        NativeAdrenoGmuCancelReserve();
++        CHECK(fixture.live.empty() && fixture.metadata.empty());
++    }
++    {
++        reset();mmio[0x28/4]=0x14f3;
++        NativeAdrenoGmuContext c;NativeAdrenoGmuContextReport r;
++        CHECK(c.reserveBootMemory(36)==kIOReturnSuccess);
++        CHECK(c.bringUp(&io,1,1,2,5,nullptr,&r)==kIOReturnUnsupported);
++        CHECK(!r.program_writes && fixture.live.empty() && fixture.metadata.empty());
++    }
++    /* Never program an early allocation above the actual SMMU output range. */
++    {
++        reset();mmio[0x28/4]=0x1403;
++        fixture.next_physical=UINT64_C(1)<<33;
++        NativeAdrenoGmuContext c;NativeAdrenoGmuContextReport r;
++        CHECK(c.reserveBootMemory(36)==kIOReturnSuccess);
++        fixture.next_physical=0x30000000;
++        CHECK(c.bringUp(&io,1,1,2,5,nullptr,&r)==kIOReturnSuccess && r.output_bits==32);
++        CHECK(c.allocator().icache().spans()[0].physical<UINT64_C(1)<<32);
++    }
++    {
++        reset();mmio[0x28/4]=0x5511;
++        NativeAdrenoGmuContext c;NativeAdrenoGmuContextReport r;
++        fixture.allocation_fail_count=1;
++        CHECK(c.reserveBootMemory(36)==kIOReturnNoMemory);
++        CHECK(c.bringUp(&io,1,1,2,5,nullptr,&r)==kIOReturnSuccess && c.ready());
++    }
++    {
++        reset();mmio[0x28/4]=0x5511;
++        NativeAdrenoGmuContext c;NativeAdrenoGmuContextReport r;
++        CHECK(c.reserveBootMemory(36)==kIOReturnSuccess && !c.ready());
++        const auto physical=c.allocator().icache().spans()[0].physical;
++        fixture.contiguous_limit=128*1024;
++        CHECK(c.bringUp(&io,1,1,2,5,nullptr,&r)==kIOReturnSuccess && r.spans==5 && c.ready());
++        CHECK(c.allocator().icache().spans()[0].physical==physical && c.allocator().icache().bytes()==0xffc000);
++        fixture.contiguous_limit=0;
++    }
++    fixture.cpu_page_bytes=4096;
+     {
+         reset();step_count=0;
+         NativeAdrenoGmuContext context;
+@@ -149,8 +204,12 @@
+     {
+         reset();
+         NativeAdrenoGmuContextReport report;
++        CHECK(NativeAdrenoGmuReserve(36)==kIOReturnSuccess);
++        fixture.contiguous_limit=128*1024;
+         CHECK(NativeAdrenoGmuContextBringup(reinterpret_cast<volatile uint8_t *>(mmio),SMMU_BYTES,1,1,2,5,
+             nullptr,&report)!=kIOReturnSuccess);
++        fixture.contiguous_limit=0;
++        NativeAdrenoGmuCancelReserve();
+         CHECK(report.step==NativeAdrenoGmuContext::Program && !report.program_enabled && !(mmio[cb/4]&1));
+         CHECK(NativeAdrenoGmuContextBringup(reinterpret_cast<volatile uint8_t *>(mmio),SMMU_BYTES,1,1,2,5,
+             nullptr,&report)==kIOReturnBadArgument);

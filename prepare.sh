@@ -38,6 +38,7 @@ if [[ ${1:-full} == metal ]]; then exit 0; fi
 
 checkout socrates huoxk/UniXNU-socrates f8491261c70e4d1364de6b80f522142908b210a5
 git -C socrates apply --whitespace=nowarn ../socrates.patch
+git -C UniXNU/drivers/Adreno740 apply ../../../adreno740.patch
 profile=ios-27.0.1-24A446
 for file in profile.toml abi/original-classes.json configs/ios.config patches/xnu/series; do
   path="profiles/os/$profile/$file"

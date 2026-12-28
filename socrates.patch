@@ -16,7 +16,7 @@ index ed308cd..0feb160 100644
    "wifi=5", "wifi-aj=0", "bluetooth=1",
    "backlight=1", "als=2", "cpufreq=4", "gpu-power=9",
    "gpu-metal=1", "fb-gpu=1", "fb-bgra=1",
-+  "fb-half=2", "early-retire=0",
++  "fb-half=2", "early-retire=0", "dpu=4",
    "socrates-canvas=1", "dpu-scanout=0", "dpu-ubwc=2",
    "no-lc=1", "vsync=120", "vsync-fixed=1",
    "gpu-dcvs=1", "disable-watchdogd=1", "lite=1",
@@ -30,6 +30,42 @@ index ed308cd..0feb160 100644
  skip_setup = true
  trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
  wallpapers = []  # The shared overlay tool only handles iPad wallpaper collections.
+diff --git a/package/GpuPowerProbe.cpp b/package/GpuPowerProbe.cpp
+--- a/package/GpuPowerProbe.cpp
++++ b/package/GpuPowerProbe.cpp
+@@ -82,6 +82,8 @@
+ extern "C" bool native_adreno_preempt_stats(uint32_t *) __attribute__((weak_import));
+ #include "AdrenoPM4.h"
+ // Weak: an image that does not link NativeAdreno reports "nolink" instead of failing to link.
++extern "C" IOReturn NativeAdrenoGmuReserve(unsigned) __attribute__((weak));
++extern "C" void NativeAdrenoGmuCancelReserve() __attribute__((weak));
+ extern "C" IOReturn NativeAdrenoGmuContextBringup(volatile uint8_t *smmu, size_t bytes, unsigned bank, unsigned asid,
+     unsigned slot, unsigned sid, void (*progress)(uint32_t), NativeAdrenoGmuContextReport *report) __attribute__((weak));
+ #include "ShengGmuCommandDb.h"
+@@ -3281,6 +3283,15 @@
+     PE_parse_boot_argn("gpu-power", &mode, sizeof mode);
+     {unsigned us = 0; if (PE_parse_boot_argn("gpu-pause-us", &us, sizeof us) && us >= 20 && us <= 100000) gPauseUs = us;}
+     if (mode > 9) mode = 9;
++    // Reserve before userspace fragments the physical run for the 0xffc000-byte icache.
++    // Socrates reports ID2=0x5511; the driver checks the live OAS again before use.
++    const bool reserve = mode >= 4 && NativeAdrenoGmuContextBringup && NativeAdrenoGmuReserve && NativeAdrenoGmuCancelReserve;
++    if (reserve) {
++        const IOReturn status = NativeAdrenoGmuReserve(36);
++        char line[48];
++        snprintf(line, sizeof line, "GMU reserve36 %08x", static_cast<unsigned>(status));
++        setRow(5, line);
++    }
+     IOSleep(10000);
+     native_gpu_power_stage = 1;
+     unsigned have = 0;
+@@ -3301,6 +3312,7 @@
+     publish(native_gpu_power_result);
+     native_gpu_power_stage = 3;
+     if (mode >= 4) gmuContext(native_gpu_power_result);
++    if (reserve) NativeAdrenoGmuCancelReserve();
+     if (mode >= 5 && native_gpu_gmu_context.step == NativeAdrenoGmuContext::Ready && !native_gpu_gmu_context.status)
+         gmuPrerequisites(native_gpu_power_result);
+ }
 diff --git a/package/SocratesMpssOwner.inc b/package/SocratesMpssOwner.inc
 --- a/package/SocratesMpssOwner.inc
 +++ b/package/SocratesMpssOwner.inc
