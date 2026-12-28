@@ -11,6 +11,7 @@ on:
     paths:
       - .github/workflows/kernel.yml
       - prepare.sh
+      - 'scanout/**'
       - socrates.patch
       - fileset-24A446-d94ap-apfs-symbols.json
 permissions:
@@ -85,6 +86,9 @@ jobs:
           rustup component add rust-src
           if ! command -v unifdef; then brew install unifdef; fi
           df -h .
+      - name: Check display shaders and attach the native presentation worker
+        working-directory: UniXNU
+        run: bash ../scanout/install.sh
       - name: Identify compiler cache
         id: compiler
         if: github.ref == 'refs/heads/main'
@@ -138,6 +142,8 @@ jobs:
             python3 scripts/build-native-metal-plugin.py --target ios27 --pagesize 16384
             rev=$(git -C drivers/NativeMetal rev-parse HEAD)
             jq -e --arg rev "$rev" '.driver_rev == $rev and .target == "ios27" and .page_size == 16384 and .backend == "native_adreno740"' "$ADRENO_PLUGIN_DIR/bundle-receipt.json"
+            exe="$ADRENO_PLUGIN_DIR/NativeAdrenoMetal.bundle/NativeAdrenoMetal"
+            LC_ALL=C grep -aqF 'Socrates GPU scanout' "$exe"
             python3 scripts/make-gpu-addon.py --publish --no-daemon "$ADRENO_PLUGIN_DIR/gpuaddon.bin"
             exit 0
           fi

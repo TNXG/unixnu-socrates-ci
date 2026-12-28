@@ -26,7 +26,7 @@ PATCH
 # E16IR uses the iOS flat-bundle marker path. The main tree's older driver
 # searches two directories above the marker and returns no Metal device.
 if [[ ${1:-full} == metal ]]; then
-  git -C UniXNU submodule update --init --depth=1 --jobs=3 drivers/Adreno740 drivers/GopFramebuffer drivers/NativeMetal
+  git -C UniXNU submodule update --init --depth=1 --jobs=3 drivers/Adreno740 drivers/GopFramebuffer drivers/NativeMetal drivers/AdrenoMetal
 else
   git -C UniXNU submodule update --init --recursive --depth=1 --jobs=6
 fi

@@ -11,7 +11,16 @@ index ed308cd..0feb160 100644
  first_lba = 0
  last_lba = 8388607
  lba_bytes = 4096
-@@ -121,7 +123,8 @@ tool = "scripts/build-boot-runtime.py"
+@@ -109,7 +111,8 @@
+   "adsp-fw=modem:", "battery=1", "audio=1",
+   "wifi=5", "wifi-aj=0", "bluetooth=1",
+   "backlight=1", "als=2", "cpufreq=4", "gpu-power=9",
+   "gpu-metal=1", "fb-gpu=1", "fb-bgra=1",
++  "fb-half=2", "early-retire=0",
+   "socrates-canvas=1", "dpu-scanout=0", "dpu-ubwc=2",
+   "no-lc=1", "vsync=120", "vsync-fixed=1",
+   "gpu-dcvs=1", "disable-watchdogd=1", "lite=1",
+@@ -121,7 +124,8 @@ tool = "scripts/build-boot-runtime.py"
  target = "ios27"
  build = "24A446"
  gpu_backend = "native"

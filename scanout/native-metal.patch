@@ -1,0 +1,37 @@
+diff --git a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+--- a/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
++++ b/objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm
+@@ -48112,6 +48112,10 @@ static Class nm_v2_metal_device_class(void) {
+     return deviceCls;
+ }
+ 
++#if TARGET_OS_IOS && !defined(NM_V2_HOST_TEST)
++#include "SocratesScanout.inc"
++#endif
++
+ @implementation NativeAdrenoMetalDevice
+ 
+ - (instancetype)initWithAcceleratorPort:(io_service_t)port {
+@@ -48151,6 +48155,9 @@ static Class nm_v2_metal_device_class(void) {
+     objc_setAssociatedObject(deviceObj, &kNMV2DeviceStateKey, state,
+                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+     nm_v2_fill_base_limits(deviceObj);
++#if TARGET_OS_IOS && !defined(NM_V2_HOST_TEST)
++    socrates::start((id<MTLDevice>)deviceObj);
++#endif
+     return (NativeAdrenoMetalDevice *)deviceObj;
+ }
+ @end
+diff --git a/rust/native-metal-v2-ffi/src/lib.rs b/rust/native-metal-v2-ffi/src/lib.rs
+--- a/rust/native-metal-v2-ffi/src/lib.rs
++++ b/rust/native-metal-v2-ffi/src/lib.rs
+@@ -6,6 +6,9 @@
+ //! - EVERY `extern "C"` entry point wraps its body in `std::panic::catch_unwind` (never unwinds across C/ObjC).
+ //! - ZERO `metal2vulkan`, Vulkan, or Turnip runtime references.
+ 
++#[cfg(all(target_os = "ios", not(test), not(feature = "host-mock")))]
++mod socrates;
++
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::ffi::c_void;
+ use std::panic::{catch_unwind, AssertUnwindSafe};
