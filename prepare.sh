@@ -23,7 +23,7 @@ diff --git a/scripts/build-turnip-darwin.py b/scripts/build-turnip-darwin.py
 +        % (['ccache', find('clang')], ['ccache', find('clang++')], ['ccache', find('clang')], find('ar'), find('strip')) +
          "[host_machine]\nsystem = 'darwin'\ncpu_family = 'aarch64'\ncpu = 'arm64'\nendian = 'little'\n"
 PATCH
-checkout socrates huoxk/UniXNU-socrates 41ffe3a85912cf803ecfa880144c2bab7cf5f681
+checkout socrates huoxk/UniXNU-socrates f8491261c70e4d1364de6b80f522142908b210a5
 git -C socrates apply --whitespace=nowarn ../socrates.patch
 profile=ios-27.0.1-24A446
 for file in profile.toml abi/original-classes.json configs/ios.config patches/xnu/series; do

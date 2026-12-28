@@ -1,5 +1,5 @@
 diff --git a/board.toml b/board.toml
-index 90ecf32..8878db0 100644
+index ed308cd..0feb160 100644
 --- a/board.toml
 +++ b/board.toml
 @@ -13,6 +13,8 @@ os_profile = "ios-27.0.1-24A446"
@@ -22,10 +22,24 @@ index 90ecf32..8878db0 100644
  trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
  wallpapers = []  # The shared overlay tool only handles iPad wallpaper collections.
 diff --git a/package/SocratesMpssOwner.inc b/package/SocratesMpssOwner.inc
-index a82fcd3..31789ee 100644
 --- a/package/SocratesMpssOwner.inc
 +++ b/package/SocratesMpssOwner.inc
-@@ -657,8 +657,8 @@ int mpssConfigureLink(void *, SocratesMpssLink *link) {
+@@ -670,13 +670,13 @@ int mpssConfigureLink(void *, SocratesMpssLink *link) {
+     constexpr uint32_t kRmtfsPort = 0x4002;
+     constexpr uint32_t kDhmsPort = 0x4008;
+     constexpr uint32_t kSsreqPort = 0x4009;
+-    constexpr uint32_t kImsDcmPort = 0x400b;
+     (void)qcom_qrtr_add_service(&link->qrtr, QCOM_SERVLOC_SERVICE, QCOM_SERVLOC_INSTANCE,
+                                 kServlocPort, mpssServlocReceive, link);
+     (void)qcom_qrtr_add_service(&link->qrtr, 0x34u, 0x101u, kDhmsPort, mpssDhmsReceive, link);
+     (void)qcom_qrtr_add_service(&link->qrtr, 0x35u, 0x1001u, kSsreqPort, mpssSsreqReceive, link);
+ #ifndef SOCRATES_MPSS_CONTROL_ONLY
++    constexpr uint32_t kImsDcmPort = 0x400b;
+     (void)qcom_qrtr_add_service(&link->qrtr, 0x302u, 1u, kImsDcmPort, mpssImsDcmRx, link);
+ #endif
+     const int rc = qcom_qrtr_add_service(&link->qrtr, SocratesRmtfsService, 1, kRmtfsPort,
+                                         mpssRmtfsReceive, link);
+@@ -692,8 +692,8 @@ int mpssConfigureLink(void *, SocratesMpssLink *link) {
      }
      if (!rc && gMpssQuery) {
          int status = socrates_mpss_status_attach(&gMpssStatus, &link->qrtr, &link->session);
@@ -35,7 +49,7 @@ index a82fcd3..31789ee 100644
          if (!status && gMpssCold) {
              gMpssStatus.trial.radio_only = 2;
              status = socrates_ipa_qmi_attach(&gMpssIpaQmi, &link->qrtr, &link->session);
-@@ -763,11 +763,11 @@ int mpssPrepare(void *) {
+@@ -798,11 +798,11 @@ int mpssPrepare(void *) {
  
  SocratesMpssIpaClock gMpssClock;
  bool gMpssLoadStateRequested, gMpssClockConfirmed;
@@ -50,7 +64,7 @@ index a82fcd3..31789ee 100644
  bool gMpssIpaEnable;
  #endif
  
-@@ -789,6 +789,7 @@ int mpssIpaRetention(bool on) {
+@@ -824,6 +824,7 @@ int mpssIpaRetention(bool on) {
                      on, gMpssIpaRetentionRequested);
  }
  
@@ -58,7 +72,7 @@ index a82fcd3..31789ee 100644
  void mpssReleaseIpaMemoryVote() {
      if (!gMpssIpaMemoryVote) return;
      const int rc = socrates_ipa_shared_noc_vote(false);
-@@ -796,7 +797,6 @@ void mpssReleaseIpaMemoryVote() {
+@@ -831,7 +832,6 @@ void mpssReleaseIpaMemoryVote() {
      gMpssIpaMemoryVote = false;
  }
  
@@ -236,16 +250,16 @@ index c9d7572..c3a977e 100644
 + 	native_gestalt_cache_drop(p, scratch);
 + 	native_ls_store_drop(p, scratch);
 diff --git a/scripts/build-gop-legacy-display-27.py b/scripts/build-gop-legacy-display-27.py
-index 7aeb773..d8eaa26 100644
+index 38493f5..2bb268a 100644
 --- a/scripts/build-gop-legacy-display-27.py
 +++ b/scripts/build-gop-legacy-display-27.py
-@@ -595,7 +595,8 @@ dpu9_extra = ('-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(ROOT / 'kits
+@@ -599,7 +599,8 @@ dpu9_extra = ('-I', str(ROOT / 'drivers/GopFramebuffer'), '-I', str(ROOT / 'kits
  for stem, extra in [('CpuFreqProbe', ()), ('ThermalProbe', ()), ('BoardClock', ()), ('GpuMemoryPool', ()), ('WifiProbe', ('-I', str(WIFI / 'include'))),
                      ('WifiAwdl', ('-I', str(WIFI / 'include'))),
                      ('BluetoothProbe', ('-I', str(BLUETOOTH / 'include'), '-I', str(ROOT / 'kits/Sm8550Platform'))),
 -                    ('AdspProbe', ('-I', str(ROOT / 'kits/ArmSmmu4K'), '-I', str(ROOT / 'kits/Sm8550Platform'))), ('AudioProbe', audio_extra),
 +                    # The public archive does not link the SDX70 CommCenter bridge.
 +                    ('AdspProbe', ('-DSOCRATES_MPSS_CONTROL_ONLY',)), ('AudioProbe', audio_extra),
+                     ('ShengFastRpc', ('-Oz', '-I', str(board_dir), '-I', str(ROOT / 'kits/ArmSmmu4K'), '-I', str(ROOT / 'kits/Sm8550Platform'))),
                      ('BacklightProbe', ()), ('DisplayTimingProbe', ()), ('ShengDisplayStandby', ()), ('ShengPanelPower', ()),
                      ('ShengDpu9Backend', dpu9_extra), ('ShengDp', ('-Oz',)),
-                     ('BatteryProbe', ()), ('KeyboardProbe', ()),

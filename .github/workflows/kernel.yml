@@ -12,6 +12,7 @@ permissions:
 concurrency: socrates-kernel
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-26
     timeout-minutes: 50
     env:
@@ -102,11 +103,26 @@ jobs:
           tar -xf "$RUNNER_TEMP/objects.tar" .compiler-cache
           rm "$RUNNER_TEMP/objects.tar" "$RUNNER_TEMP/objects.tar.age"
           ccache --zero-stats
+      - name: Validate handset sensor inputs outside the compiler cache
+        env:
+          SENSOR_BUNDLE: ${{ secrets.SOCRATES_SENSORS_GZ }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${SENSOR_BUNDLE:?Missing temporary sensor input}"
+          mkdir -p socrates/.cache/sensors
+          printf '%s' "$SENSOR_BUNDLE" | base64 -D | gzip -dc > socrates/.cache/sensors/registry.zip
+          unset SENSOR_BUNDLE
+          python3 -B socrates/scripts/extract-sensors.py --check
       # Only a disposable installation created inside this job. Never use a real phone's seed.
       - name: Build runtime and prelink XNU with isolated UFS
         id: compile
         # Keep XNU's native Clang compile records. Only Mesa opts into ccache.
-        run: python3 UniXNU/unixnu build kernel runtime -D socrates --init-data
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f socrates/.cache/sensors/registry.zip' EXIT
+          python3 UniXNU/unixnu build kernel runtime -D socrates --init-data
       - name: Reject unresolved early corecrypto imports
         run: |
           jq -e --arg id com.apple.kec.corecrypto '
