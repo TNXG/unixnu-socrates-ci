@@ -23,6 +23,19 @@ diff --git a/scripts/build-turnip-darwin.py b/scripts/build-turnip-darwin.py
 +        % (['ccache', find('clang')], ['ccache', find('clang++')], ['ccache', find('clang')], find('ar'), find('strip')) +
          "[host_machine]\nsystem = 'darwin'\ncpu_family = 'aarch64'\ncpu = 'arm64'\nendian = 'little'\n"
 PATCH
+# E16IR uses the iOS flat-bundle marker path. The main tree's older driver
+# searches two directories above the marker and returns no Metal device.
+if [[ ${1:-full} == metal ]]; then
+  git -C UniXNU submodule update --init --depth=1 --jobs=3 drivers/Adreno740 drivers/GopFramebuffer drivers/NativeMetal
+else
+  git -C UniXNU submodule update --init --recursive --depth=1 --jobs=6
+fi
+metal=UniXNU/drivers/NativeMetal
+rev=7b8620cbd28a257d87d67d1ce3298dd4ad7f8911
+git -C "$metal" fetch -q --depth=1 origin "$rev"
+git -C "$metal" checkout -q --detach "$rev"
+if [[ ${1:-full} == metal ]]; then exit 0; fi
+
 checkout socrates huoxk/UniXNU-socrates f8491261c70e4d1364de6b80f522142908b210a5
 git -C socrates apply --whitespace=nowarn ../socrates.patch
 profile=ios-27.0.1-24A446
@@ -40,14 +53,13 @@ done
 file=novatek/novatek_nt36532_n81a_fw_csot.bin
 raw "ianchb/sheng-firmware/2c1e2729a085c7f0470c855d236e49455c4601f0/$file" "socrates/.cache/firmware/$file"
 echo "750508bb4d75472d35ce5852ec8470d66afa6bf4a4274c136b3759034260ef59  socrates/.cache/firmware/$file" | shasum -a 256 -c -
-for repo in UniXNU socrates; do
-  git -C "$repo" submodule update --init --recursive --depth=1 --jobs=6
-done
+git -C socrates submodule update --init --recursive --depth=1 --jobs=6
 # The bundled 24A446 identities describe iPad17,3, not the iPhone17,2 kernelcache.
 # XnuPrelink selects reviewed mappings by kernelcache digest and entry.
 pins=UniXNU/kits/XnuPrelink/fixtures/fileset-24A446-d94ap-symbols.json
 raw "MoyuZJ912/UniXNU-aston/b8832d72e731349c948e82f68c8fbdfc9501ae1d/scripts/${pins##*/}" "$pins"
 echo "377e220a2ab1d7d03265b6049a48dcf0273d6154cf70672e0ea9f7eaa87a07b0  $pins" | shasum -a 256 -c -
+cp fileset-24A446-d94ap-apfs-symbols.json "${pins%/*}/"
 # The userspace supplicant runs before the kernel's usual source-fetch step.
 # Use the stable maintainer's mirror; the upstream lock still enforces both Git IDs.
 GIT_CONFIG_COUNT=1 \

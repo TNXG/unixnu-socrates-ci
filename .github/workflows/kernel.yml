@@ -1,12 +1,18 @@
 name: Socrates D94AP kernel and runtime
 on:
   workflow_dispatch:
+    inputs:
+      metal_only:
+        description: Build only the signed iOS graphics update for an existing installation
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
       - .github/workflows/kernel.yml
       - prepare.sh
       - socrates.patch
+      - fileset-24A446-d94ap-apfs-symbols.json
 permissions:
   contents: read
 concurrency: socrates-kernel
@@ -38,8 +44,9 @@ jobs:
           if test -d /Applications/Xcode_26.6.app; then
             echo 'DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer' >> "$GITHUB_ENV"
           fi
-          bash prepare.sh
+          bash prepare.sh ${{ inputs.metal_only && 'metal' || 'full' }}
       - name: Fetch public SM8550 GPU inputs by Git object ID
+        if: ${{ !inputs.metal_only }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,6 +66,7 @@ jobs:
           blob a740_zap.mdt 357e36677a3a781cf3f7aa77d00edf2fec3e5245
           blob gmu_gen70200.bin b78e121bd9cdcf023b41aa34f32b2f9d44a16fba
       - name: Check Socrates SHA-256 pins and split ELF layout
+        if: ${{ !inputs.metal_only }}
         run: |
           PYTHONPATH=socrates/scripts python3 - <<'PY'
           from pathlib import Path
@@ -69,7 +77,10 @@ jobs:
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          brew install age ccache llvm lld mtools dtc cmake ninja pkgconf bison glslang zstd openssl@3 blacktop/tap/ipsw
+          brew install age ccache llvm lld cmake ninja pkgconf bison glslang zstd openssl@3
+          if [[ '${{ inputs.metal_only }}' != true ]]; then
+            brew install mtools dtc blacktop/tap/ipsw
+          fi
           glslangValidator --version
           rustup component add rust-src
           if ! command -v unifdef; then brew install unifdef; fi
@@ -104,6 +115,7 @@ jobs:
           rm "$RUNNER_TEMP/objects.tar" "$RUNNER_TEMP/objects.tar.age"
           ccache --zero-stats
       - name: Validate handset sensor inputs outside the compiler cache
+        if: ${{ !inputs.metal_only }}
         env:
           SENSOR_BUNDLE: ${{ secrets.SOCRATES_SENSORS_GZ }}
         run: |
@@ -114,21 +126,33 @@ jobs:
           printf '%s' "$SENSOR_BUNDLE" | base64 -D | gzip -dc > socrates/.cache/sensors/registry.zip
           unset SENSOR_BUNDLE
           python3 -B socrates/scripts/extract-sensors.py --check
-      # Only a disposable installation created inside this job. Never use a real phone's seed.
-      - name: Build runtime and prelink XNU with isolated UFS
+      - name: Build signed Metal update or full kernel and runtime
         id: compile
         # Keep XNU's native Clang compile records. Only Mesa opts into ccache.
         run: |
           set -euo pipefail
           umask 077
+          if [[ '${{ inputs.metal_only }}' == true ]]; then
+            cd UniXNU
+            export ADRENO_PLUGIN_DIR="$PWD/build/native-metal-plugin-ios27"
+            python3 scripts/build-native-metal-plugin.py --target ios27 --pagesize 16384
+            rev=$(git -C drivers/NativeMetal rev-parse HEAD)
+            jq -e --arg rev "$rev" '.driver_rev == $rev and .target == "ios27" and .page_size == 16384 and .backend == "native_adreno740"' "$ADRENO_PLUGIN_DIR/bundle-receipt.json"
+            python3 scripts/make-gpu-addon.py --publish --no-daemon "$ADRENO_PLUGIN_DIR/gpuaddon.bin"
+            exit 0
+          fi
+          # Only a disposable CI installation. Never use a real phone's seed.
           trap 'rm -f socrates/.cache/sensors/registry.zip' EXIT
           python3 UniXNU/unixnu build kernel runtime -D socrates --init-data
-      - name: Reject unresolved early corecrypto imports
+      - name: Reject unresolved corecrypto and APFS imports
+        if: ${{ !inputs.metal_only }}
         run: |
-          jq -e --arg id com.apple.kec.corecrypto '
-            (.closure | index($id) != null) and
-            ([.stubbed, .missing] | all(type == "object" and (.[$id] == null or .[$id] == {})))
-          ' UniXNU/out/socrates/ios-27.0.1-24A446/socrates_ios27/kernel/kernel.json
+          for id in com.apple.kec.corecrypto com.apple.filesystems.apfs; do
+            jq -e --arg id "$id" '
+              (.closure | index($id) != null) and
+              ([.stubbed, .missing] | all(type == "object" and (.[$id] == null or .[$id] == {})))
+            ' UniXNU/out/socrates/ios-27.0.1-24A446/socrates_ios27/kernel/kernel.json
+          done
       # Retain successful compilations even when a later link or prelink fails.
       - name: Measure reuse and encrypt compiler objects
         id: pack
@@ -146,8 +170,18 @@ jobs:
         with:
           path: ${{ runner.temp }}/objects.tar.age
           key: ${{ steps.restore.outputs.cache-primary-key }}
+      - name: Seal the signed graphics update for local assembly
+        if: inputs.metal_only && vars.AGE_RECIPIENT != ''
+        env:
+          RECIPIENT: ${{ vars.AGE_RECIPIENT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd UniXNU/build/native-metal-plugin-ios27
+          shasum -a 256 bundle-receipt.json gpuaddon.bin > SHA256SUMS
+          COPYFILE_DISABLE=1 tar -czf - SHA256SUMS bundle-receipt.json gpuaddon.bin | age -r "$RECIPIENT" -o "$RUNNER_TEMP/socrates.tar.gz.age"
       - name: Seal the matched kernel and runtime for local assembly
-        if: vars.AGE_RECIPIENT != ''
+        if: ${{ !inputs.metal_only && vars.AGE_RECIPIENT != '' }}
         env:
           RECIPIENT: ${{ vars.AGE_RECIPIENT }}
         shell: bash

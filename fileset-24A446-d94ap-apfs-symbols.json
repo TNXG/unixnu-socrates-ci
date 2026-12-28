@@ -1,0 +1,36 @@
+{
+  "inputs": {
+    "kernelcache_sha256": "fa07057bf34f33af1ec26681ad0c87c13e5aaa548a300740eddb0e92876e5f95",
+    "entry": "com.apple.kernel"
+  },
+  "functions": [
+    {
+      "original": "0xfffffff00ab869a0",
+      "original_size": 140,
+      "original_sha256": "c184dae6b213a049d4496fc6c75ebb5d2f96fd92a25ae348770559ff482eb29b",
+      "native_symbol": "_clock_interval_to_deadline",
+      "evidence": "AppleM2ScalerCSCDriver imports this between clock_interval_to_absolutetime_interval and clock_timebase_info. The only intervening clock KPI is clock_interval_to_deadline. It precedes nanoseconds_to_deadline and the absolute deadline helper in kern/clock.c."
+    },
+    {
+      "original": "0xfffffff00ab86ab0",
+      "original_size": 60,
+      "original_sha256": "2fb74e636d25a0fb01fa5d6a7381e406b1effdaef68b84f5607da0824e67ed58",
+      "native_symbol": "_clock_absolutetime_interval_to_deadline",
+      "evidence": "APFS 0xfffffff00aa4df90 calls this two-argument helper through slot 0xfffffff0083d5cf0. Its first 11 normalized instructions match clock_get_uptime, unlike the following continuous-time helper. AppleARMPlatform imports it before clock_get_calendar_microtime."
+    },
+    {
+      "original": "0xfffffff00add41bc",
+      "original_size": 196,
+      "original_sha256": "f9a4383a1317f37a0f9640be1d3a5850b8dea921b496b2f659f07d6e9278c009",
+      "native_symbol": "_vnode_clearmountedon",
+      "evidence": "Between vnode_setmountedon and vnode_settag, matching 48 of the setter's 49 normalized instructions. The APFS import is between vnode_clearfsnode and vnode_clearnoflush."
+    },
+    {
+      "original": "0xfffffff00b0f6728",
+      "original_size": 188,
+      "original_sha256": "e059be1656dfe2e93b36d173b7d9c6a56c07df4c17460fcdf880bfd54f678de0",
+      "native_symbol": "_tsleep",
+      "evidence": "Sleep wrapper between msleep and wakeup in kern_synch.c. The IOSerialFamily import falls between thread_terminate and ttioctl, the APFS import between throttle_thread_io_tier_above_metadata and ubc_create_upl. Only tsleep of the tsleep family is exported."
+    }
+  ]
+}
