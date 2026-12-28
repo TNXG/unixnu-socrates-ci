@@ -6,7 +6,6 @@ on:
     paths:
       - .github/workflows/kernel.yml
       - prepare.sh
-      - xnu-ccache.sh
       - socrates.patch
 permissions:
   contents: read
@@ -106,8 +105,7 @@ jobs:
       # Only a disposable installation created inside this job. Never use a real phone's seed.
       - name: Build runtime and prelink XNU with isolated UFS
         id: compile
-        env:
-          CCACHE: bash ${{ github.workspace }}/xnu-ccache.sh
+        # Keep XNU's native Clang compile records. Only Mesa opts into ccache.
         run: python3 UniXNU/unixnu build kernel runtime -D socrates --init-data
       - name: Reject unresolved early corecrypto imports
         run: |
