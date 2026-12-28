@@ -112,6 +112,18 @@ index f156781..de363f1 100644
           (unsigned long long)partBlocks, (unsigned long long)first, (unsigned long long)blocks);
    BenchWorker *workers = static_cast<BenchWorker *>(IOMallocZero(sizeof(BenchWorker) * 32));
    if (!workers) { printf("ufsbench: no memory\n"); return; }
+diff --git a/package/brightness/restore-im.h b/package/brightness/restore-im.h
+--- a/package/brightness/restore-im.h
++++ b/package/brightness/restore-im.h
+@@ -3,7 +3,7 @@
+ #pragma once
+ #include "restore.h"
+ #include "Brightness.h"
+-static unsigned soc_persisted(const char *s,size_t bytes,unsigned slot) {
++static inline unsigned soc_persisted(const char *s,size_t bytes,unsigned slot) {
+     char head[48];
+     int n=snprintf(head,sizeof head,"#slot %u t=",slot);
+     if(n<=0 || (size_t)n>=bytes || memcmp(head,s,(size_t)n)) return 0;
 diff --git a/patches/ShengUfs/socrates.patch b/patches/ShengUfs/socrates.patch
 index 016fafa..62239ce 100644
 --- a/patches/ShengUfs/socrates.patch
